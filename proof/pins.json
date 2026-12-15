@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "license": "Apache-2.0",
+  "editions": {
+    "edition-a": {
+      "edition": "edition-a",
+      "packPath": "packs/edition-a/files.v5",
+      "policyPath": "packs/edition-a/policy.json",
+      "byteSha256": "379596ba8814bdf53feb6e4f225541005292d831363c7ea07e54fd5444f4519a",
+      "stateRoot": "sha256-ee3a303b8e2e22f7f934ab4fc8432f14afa6a9a911e48428d4253ea024d80ded",
+      "bytes": 16750,
+      "chunks": 13,
+      "publishFindings": 0
+    },
+    "edition-b": {
+      "edition": "edition-b",
+      "packPath": "packs/edition-b/files.v5",
+      "policyPath": "packs/edition-b/policy.json",
+      "byteSha256": "c594af66d075784ee14dc156aa77165e19a27f59e7e95d4f4c2155fedc95b12e",
+      "stateRoot": "sha256-82485137e803f6ae3e7683651bcd2e56480182fbd53ce6b8304665bd08df9958",
+      "bytes": 16679,
+      "chunks": 13,
+      "publishFindings": 0
+    }
+  }
+}

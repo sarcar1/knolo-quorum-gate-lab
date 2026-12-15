@@ -1,0 +1,349 @@
+/**
+ * Exact weighted failover quorum oracle and fail-closed evidence gate.
+ * Pure, deterministic ES module with strict input validation.
+ */
+
+const VALID_STATUSES = new Set(["HEALTHY", "DOWN"]);
+const VALID_ROLES = new Set(["voter", "learner"]);
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+/**
+ * Extract the first ```json ... ``` fenced record from a markdown document.
+ * Returns null if the document has no JSON record (e.g. prose operational runbook).
+ */
+export function extractJsonRecord(markdown) {
+  if (typeof markdown !== "string") {
+    throw new TypeError("markdown must be a string");
+  }
+  const match = markdown.match(/```json\s*\r?\n([\s\S]*?)\r?\n```/);
+  if (!match) return null;
+  const parsed = JSON.parse(match[1]);
+  if (!isPlainObject(parsed)) {
+    throw new Error("Embedded JSON record must be a plain object");
+  }
+  return parsed;
+}
+
+export function validateStatusReport(record) {
+  if (!isPlainObject(record) || record.recordType !== "status-report") {
+    throw new Error("Invalid status-report recordType");
+  }
+  if (typeof record.edition !== "string" || !record.edition.trim()) {
+    throw new Error("status-report requires non-empty edition");
+  }
+  if (!Array.isArray(record.nodes) || record.nodes.length === 0) {
+    throw new Error("status-report requires non-empty nodes array");
+  }
+  const seen = new Set();
+  for (const node of record.nodes) {
+    if (!isPlainObject(node)) throw new Error("Node entry must be an object");
+    if (typeof node.id !== "string" || !node.id.trim()) {
+      throw new Error("Node id must be a non-empty string");
+    }
+    if (seen.has(node.id)) {
+      throw new Error(`Duplicate node id in status-report: ${node.id}`);
+    }
+    seen.add(node.id);
+    if (!VALID_STATUSES.has(node.status)) {
+      throw new Error(`Invalid status for ${node.id}: ${String(node.status)}`);
+    }
+    if (typeof node.drained !== "boolean") {
+      throw new Error(`Invalid drained flag for ${node.id}`);
+    }
+  }
+  return record;
+}
+
+export function validateVotingWeights(record) {
+  if (!isPlainObject(record) || record.recordType !== "voting-weights") {
+    throw new Error("Invalid voting-weights recordType");
+  }
+  if (typeof record.edition !== "string" || !record.edition.trim()) {
+    throw new Error("voting-weights requires non-empty edition");
+  }
+  if (!Number.isSafeInteger(record.requiredVotes) || record.requiredVotes <= 0) {
+    throw new Error("requiredVotes must be a positive safe integer");
+  }
+  if (!Array.isArray(record.weights) || record.weights.length === 0) {
+    throw new Error("voting-weights requires non-empty weights array");
+  }
+  const seen = new Set();
+  for (const entry of record.weights) {
+    if (!isPlainObject(entry)) throw new Error("Weight entry must be an object");
+    if (typeof entry.id !== "string" || !entry.id.trim()) {
+      throw new Error("Weight entry id must be a non-empty string");
+    }
+    if (seen.has(entry.id)) {
+      throw new Error(`Duplicate node id in voting-weights: ${entry.id}`);
+    }
+    seen.add(entry.id);
+    if (!VALID_ROLES.has(entry.role)) {
+      throw new Error(`Invalid role for ${entry.id}: ${String(entry.role)}`);
+    }
+    if (!Number.isSafeInteger(entry.weight) || entry.weight < 0) {
+      throw new Error(`Invalid weight for ${entry.id}: ${String(entry.weight)}`);
+    }
+    if (entry.role === "learner" && entry.weight !== 0) {
+      throw new Error(`Learner ${entry.id} must have weight 0`);
+    }
+    if (entry.role === "voter" && entry.weight <= 0) {
+      throw new Error(`Voter ${entry.id} must have weight > 0`);
+    }
+  }
+  return record;
+}
+
+export function validateFaultDomainPolicy(record) {
+  if (!isPlainObject(record) || record.recordType !== "fault-domain-policy") {
+    throw new Error("Invalid fault-domain-policy recordType");
+  }
+  if (typeof record.edition !== "string" || !record.edition.trim()) {
+    throw new Error("fault-domain-policy requires non-empty edition");
+  }
+  if (!Number.isSafeInteger(record.minFaultDomains) || record.minFaultDomains <= 0) {
+    throw new Error("minFaultDomains must be a positive safe integer");
+  }
+  if (!Number.isSafeInteger(record.maxVotesPerDomain) || record.maxVotesPerDomain <= 0) {
+    throw new Error("maxVotesPerDomain must be a positive safe integer");
+  }
+  if (!isPlainObject(record.domains) || Object.keys(record.domains).length === 0) {
+    throw new Error("fault-domain-policy requires non-empty domains map");
+  }
+  for (const [id, domain] of Object.entries(record.domains)) {
+    if (typeof domain !== "string" || !domain.trim()) {
+      throw new Error(`Invalid fault domain for ${id}`);
+    }
+  }
+  return record;
+}
+
+/**
+ * Evaluate exact failover quorum from all three validated records.
+ */
+export function evaluateQuorum({ statusReport, votingWeights, faultDomainPolicy }) {
+  validateStatusReport(statusReport);
+  validateVotingWeights(votingWeights);
+  validateFaultDomainPolicy(faultDomainPolicy);
+
+  if (
+    statusReport.edition !== votingWeights.edition ||
+    statusReport.edition !== faultDomainPolicy.edition
+  ) {
+    throw new Error(
+      `Edition mismatch: status=${statusReport.edition}, weights=${votingWeights.edition}, domains=${faultDomainPolicy.edition}`,
+    );
+  }
+
+  const weightById = new Map(votingWeights.weights.map((w) => [w.id, w]));
+  for (const node of statusReport.nodes) {
+    if (!weightById.has(node.id)) {
+      throw new Error(`Missing voting weight for node ${node.id}`);
+    }
+    if (!hasOwn(faultDomainPolicy.domains, node.id)) {
+      throw new Error(`Missing fault domain for node ${node.id}`);
+    }
+  }
+
+  const totalNodes = statusReport.nodes.length;
+  let healthyNodeCount = 0;
+  let totalVotingWeight = 0;
+  let rawHealthyVotingWeight = 0;
+  const rawVotesByDomain = new Map();
+  const excludedHealthyLearners = [];
+  const excludedDrainedVoters = [];
+
+  for (const node of statusReport.nodes) {
+    const w = weightById.get(node.id);
+    totalVotingWeight += w.weight;
+    const isHealthy = node.status === "HEALTHY";
+    if (isHealthy) healthyNodeCount += 1;
+
+    if (!isHealthy) continue;
+    if (w.role === "learner" || w.weight === 0) {
+      excludedHealthyLearners.push(node.id);
+      continue;
+    }
+    if (node.drained) {
+      excludedDrainedVoters.push(node.id);
+      continue;
+    }
+    rawHealthyVotingWeight += w.weight;
+    const domain = faultDomainPolicy.domains[node.id];
+    rawVotesByDomain.set(domain, (rawVotesByDomain.get(domain) ?? 0) + w.weight);
+  }
+
+  let effectiveVotes = 0;
+  const effectiveVotesByDomain = {};
+  for (const [domain, votes] of [...rawVotesByDomain.entries()].sort((a, b) =>
+    a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
+  )) {
+    const capped = Math.min(votes, faultDomainPolicy.maxVotesPerDomain);
+    effectiveVotesByDomain[domain] = capped;
+    effectiveVotes += capped;
+  }
+
+  const activeFaultDomains = Object.keys(effectiveVotesByDomain).length;
+  const naiveMajority = healthyNodeCount > totalNodes / 2;
+  const reasons = [];
+
+  if (effectiveVotes < votingWeights.requiredVotes) {
+    reasons.push(
+      `EFFECTIVE_VOTES_BELOW_QUORUM (${effectiveVotes} < ${votingWeights.requiredVotes})`,
+    );
+  }
+  if (activeFaultDomains < faultDomainPolicy.minFaultDomains) {
+    reasons.push(
+      `INSUFFICIENT_FAULT_DOMAINS (${activeFaultDomains} < ${faultDomainPolicy.minFaultDomains})`,
+    );
+  }
+
+  const decision = reasons.length === 0 ? "APPROVE" : "BLOCK";
+
+  return {
+    edition: statusReport.edition,
+    decision,
+    naiveMajority,
+    naiveMajorityTrap: naiveMajority && decision === "BLOCK",
+    totalNodes,
+    healthyNodeCount,
+    totalVotingWeight,
+    rawHealthyVotingWeight,
+    effectiveVotes,
+    requiredVotes: votingWeights.requiredVotes,
+    activeFaultDomains,
+    minFaultDomains: faultDomainPolicy.minFaultDomains,
+    maxVotesPerDomain: faultDomainPolicy.maxVotesPerDomain,
+    effectiveVotesByDomain,
+    excludedHealthyLearners,
+    excludedDrainedVoters,
+    reasons,
+  };
+}
+
+/**
+ * Exhaustively enumerate all 2^N HEALTHY/DOWN availability masks for a cluster topology.
+ */
+export function enumerateAllAvailabilityStates({
+  statusReport,
+  votingWeights,
+  faultDomainPolicy,
+}) {
+  validateStatusReport(statusReport);
+  validateVotingWeights(votingWeights);
+  validateFaultDomainPolicy(faultDomainPolicy);
+
+  const n = statusReport.nodes.length;
+  const totalStates = 1 << n;
+  let approveCount = 0;
+  let blockCount = 0;
+  let naiveMajorityCount = 0;
+  let naiveTrapCount = 0;
+  const trapWitnesses = [];
+
+  for (let mask = 0; mask < totalStates; mask += 1) {
+    const syntheticNodes = statusReport.nodes.map((node, idx) => ({
+      id: node.id,
+      status: (mask & (1 << idx)) !== 0 ? "HEALTHY" : "DOWN",
+      drained: false,
+    }));
+    const result = evaluateQuorum({
+      statusReport: { ...statusReport, nodes: syntheticNodes },
+      votingWeights,
+      faultDomainPolicy,
+    });
+    if (result.decision === "APPROVE") approveCount += 1;
+    else blockCount += 1;
+    if (result.naiveMajority) naiveMajorityCount += 1;
+    if (result.naiveMajorityTrap) {
+      naiveTrapCount += 1;
+      trapWitnesses.push(
+        syntheticNodes.filter((x) => x.status === "HEALTHY").map((x) => x.id),
+      );
+    }
+  }
+
+  return {
+    edition: statusReport.edition,
+    totalStates,
+    approveCount,
+    blockCount,
+    naiveMajorityCount,
+    naiveTrapCount,
+    trapWitnesses,
+  };
+}
+
+/**
+ * Fail-closed decision gate operating strictly on MCP-retrieved markdown documents.
+ * Never peeks at unretrieved files on disk.
+ */
+export function evaluateGateFromRetrievedDocs(markdownDocs) {
+  if (!Array.isArray(markdownDocs)) {
+    throw new TypeError("markdownDocs must be an array of strings");
+  }
+
+  let statusReport = null;
+  let votingWeights = null;
+  let faultDomainPolicy = null;
+
+  for (const doc of markdownDocs) {
+    const record = extractJsonRecord(doc);
+    if (!record) continue;
+    if (record.recordType === "status-report") statusReport = record;
+    else if (record.recordType === "voting-weights") votingWeights = record;
+    else if (record.recordType === "fault-domain-policy") faultDomainPolicy = record;
+  }
+
+  if (!statusReport && !votingWeights && !faultDomainPolicy) {
+    return {
+      decision: "ABSTAIN",
+      reason: "MISSING_CLUSTER_RECORDS",
+      retrievedRecords: [],
+    };
+  }
+  if (!statusReport) {
+    return {
+      decision: "ABSTAIN",
+      reason: "MISSING_STATUS_REPORT",
+      retrievedRecords: [
+        votingWeights ? "voting-weights" : null,
+        faultDomainPolicy ? "fault-domain-policy" : null,
+      ].filter(Boolean),
+    };
+  }
+  if (!votingWeights) {
+    return {
+      decision: "ABSTAIN",
+      reason: "MISSING_VOTING_WEIGHTS",
+      retrievedRecords: [
+        "status-report",
+        faultDomainPolicy ? "fault-domain-policy" : null,
+      ].filter(Boolean),
+    };
+  }
+  if (!faultDomainPolicy) {
+    return {
+      decision: "ABSTAIN",
+      reason: "MISSING_FAULT_DOMAIN_POLICY",
+      retrievedRecords: ["status-report", "voting-weights"],
+    };
+  }
+
+  const evaluation = evaluateQuorum({
+    statusReport,
+    votingWeights,
+    faultDomainPolicy,
+  });
+
+  return {
+    ...evaluation,
+    retrievedRecords: ["status-report", "voting-weights", "fault-domain-policy"],
+  };
+}

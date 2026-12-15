@@ -1,0 +1,124 @@
+{
+  "version": "knolo-receipt-bundle-v1",
+  "type": "openclaw-knolo-query-v1",
+  "pack": {
+    "byteSha256": "379596ba8814bdf53feb6e4f225541005292d831363c7ea07e54fd5444f4519a",
+    "stateRoot": "sha256-ee3a303b8e2e22f7f934ab4fc8432f14afa6a9a911e48428d4253ea024d80ded"
+  },
+  "principal": "box:reader",
+  "policy": {
+    "version": 1,
+    "default": "deny",
+    "rules": [
+      {
+        "effect": "allow",
+        "action": "query",
+        "principal": "box:reader",
+        "kind": "chunk"
+      },
+      {
+        "effect": "allow",
+        "action": "read",
+        "principal": "box:reader",
+        "kind": "chunk"
+      }
+    ]
+  },
+  "redacted": {
+    "caller": true
+  },
+  "receipt": {
+    "version": "openclaw-knolo-query-v1",
+    "receiptId": "qr_fcac98f72bee4275804b03ef",
+    "createdAt": "2026-12-15T06:20:19.953Z",
+    "imageId": "edition-a",
+    "byteSha256": "379596ba8814bdf53feb6e4f225541005292d831363c7ea07e54fd5444f4519a",
+    "stateRoot": "sha256-ee3a303b8e2e22f7f934ab4fc8432f14afa6a9a911e48428d4253ea024d80ded",
+    "query": "Live Health Status Report Naive majority check availability-zone",
+    "match": "all",
+    "hitCount": 1,
+    "durationMs": 11,
+    "queryResult": {
+      "version": 1,
+      "stateRoot": "sha256-ee3a303b8e2e22f7f934ab4fc8432f14afa6a9a911e48428d4253ea024d80ded",
+      "plan": {
+        "version": 1,
+        "source": "knowledge-image-v5",
+        "kind": "chunk",
+        "filters": [],
+        "search": null,
+        "limit": 1,
+        "textQuery": {
+          "mode": "all",
+          "terms": [
+            {
+              "text": "live",
+              "phrase": false
+            },
+            {
+              "text": "health",
+              "phrase": false
+            },
+            {
+              "text": "status",
+              "phrase": false
+            },
+            {
+              "text": "report",
+              "phrase": false
+            },
+            {
+              "text": "naive",
+              "phrase": false
+            },
+            {
+              "text": "majority",
+              "phrase": false
+            },
+            {
+              "text": "check",
+              "phrase": false
+            },
+            {
+              "text": "availability-zone",
+              "phrase": false
+            }
+          ],
+          "rank": "relevance"
+        }
+      },
+      "planRoot": "sha256-a7bf3ab83599276355361341b6c6aeeec6d4614677de2f91e0e14ff3ff7b7c88",
+      "hits": [
+        {
+          "objectId": "sha256-fee175daa7dea8a9dd72902860760feb05a2b20ee3b678ba60334dd0a13719a1",
+          "kind": "chunk"
+        }
+      ],
+      "resultRoot": "sha256-6527061ac0d88e1aed5b50768562079f5f5945f7a56023e34b16bace792c8017"
+    },
+    "authorization": {
+      "version": 1,
+      "stateRoot": "sha256-ee3a303b8e2e22f7f934ab4fc8432f14afa6a9a911e48428d4253ea024d80ded",
+      "policyRoot": "sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336",
+      "planRoot": "sha256-a7bf3ab83599276355361341b6c6aeeec6d4614677de2f91e0e14ff3ff7b7c88",
+      "principal": "box:reader",
+      "action": "query",
+      "decision": "allow",
+      "allowedHits": [
+        {
+          "objectId": "sha256-fee175daa7dea8a9dd72902860760feb05a2b20ee3b678ba60334dd0a13719a1",
+          "kind": "chunk"
+        }
+      ],
+      "deniedHits": [],
+      "authorizationRoot": "sha256-852b0f52ba9093cc44b4ff53ffae978afcc71feb6b08bfa859d252e1f6afa8de"
+    },
+    "returned": [
+      {
+        "objectId": "sha256-fee175daa7dea8a9dd72902860760feb05a2b20ee3b678ba60334dd0a13719a1",
+        "start": 0,
+        "end": 786
+      }
+    ]
+  }
+}

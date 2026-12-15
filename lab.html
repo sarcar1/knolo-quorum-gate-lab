@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Knolo Quorum Gate Lab — Interactive 32-State Explorer</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #131b2c;
+      --border: #26344f;
+      --text: #e6eefb;
+      --muted: #93a4c3;
+      --green: #22c55e;
+      --green-bg: rgba(34, 197, 94, 0.14);
+      --red: #f87171;
+      --red-bg: rgba(248, 113, 113, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --blue: #38bdf8;
+      --blue-bg: rgba(56, 189, 248, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #16223b 0%, var(--bg) 50%);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 28px 18px 60px; }
+    h1 { margin: 0 0 6px; font-size: 1.65rem; }
+    p.sub { margin: 0 0 20px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+    button.pill {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.pill.active { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .node {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      cursor: pointer;
+      transition: border-color 0.12s ease;
+    }
+    .node.healthy { border-color: rgba(34, 197, 94, 0.55); }
+    .node.down { opacity: 0.68; }
+    .node-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .tag {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .t-green { background: var(--green-bg); color: var(--green); }
+    .t-red { background: var(--red-bg); color: var(--red); }
+    .t-amber { background: var(--amber-bg); color: var(--amber); }
+    .meta { font-size: 0.82rem; color: var(--muted); }
+    .verdict-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .big { font-size: 1.35rem; font-weight: 800; margin: 4px 0 8px; }
+    .code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    label.toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .matrix { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .cell {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      font-size: 0.72rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--text);
+      background: #101726;
+    }
+    .cell.trap { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+    .cell.ok { background: var(--green-bg); border-color: var(--green); color: var(--green); }
+    .cell.sel { outline: 2px solid var(--blue); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Knolo Quorum Gate Lab — Did the failover actually clear quorum?</h1>
+    <p class="sub">Click any availability zone (or any of the 32 states below) to compare naive node-count majority against exact weighted quorum + fault-domain isolation. A Knolo receipt proves retrieval integrity — never claim sufficiency.</p>
+
+    <div class="controls">
+      <button id="btnA" class="pill active" type="button">Edition A (cluster-v1: AZ-3 learner)</button>
+      <button id="btnB" class="pill" type="button">Edition B (cluster-v2: AZ-3 promoted voter)</button>
+      <label class="toggle">
+        <input id="omitWeights" type="checkbox" />
+        Simulate partial MCP retrieval (omit <code>voting-weights.md</code>)
+      </label>
+    </div>
+
+    <div id="nodes" class="grid"></div>
+
+    <div class="verdict-row">
+      <div class="card">
+        <div class="meta">Naive Agent Check (<code>healthyNodes &gt; 5 / 2</code>)</div>
+        <div id="naiveVerdict" class="big"></div>
+        <div id="naiveDetail" class="meta"></div>
+      </div>
+      <div class="card">
+        <div class="meta">Independent Exact Quorum Gate</div>
+        <div id="gateVerdict" class="big"></div>
+        <div id="gateDetail" class="meta"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="meta"><strong>All 32 (2<sup>5</sup>) availability states</strong> — <span style="color:var(--green)">Green = APPROVE</span>, <span style="color:var(--red)">Red = Naive-Majority Split-Brain Trap (6 in Edition A, 0 in Edition B)</span>, Dark = BLOCK</div>
+      <div id="matrix" class="matrix"></div>
+    </div>
+
+    <div class="card">
+      <div class="meta"><strong>Pinned Apache-2.0 Knolo V5 Images</strong> (verified locally via <code>npm run replay</code>)</div>
+      <p class="code"><strong>Edition A (cluster-v1):</strong> byteSha256=379596ba8814bdf53feb6e4f225541005292d831363c7ea07e54fd5444f4519a | stateRoot=sha256-ee3a303b8e2e22f7f934ab4fc8432f14afa6a9a911e48428d4253ea024d80ded</p>
+      <p class="code"><strong>Edition B (cluster-v2):</strong> byteSha256=c594af66d075784ee14dc156aa77165e19a27f59e7e95d4f4c2155fedc95b12e | stateRoot=sha256-82485137e803f6ae3e7683651bcd2e56480182fbd53ce6b8304665bd08df9958</p>
+    </div>
+  </div>
+
+  <script>
+    const EDITIONS = {
+      a: {
+        name: "Edition A (cluster-v1)",
+        requiredVotes: 3,
+        minFaultDomains: 2,
+        maxVotesPerDomain: 2,
+        defaultMask: 0b00111, // AZ-1, AZ-2, AZ-3 HEALTHY
+        nodes: [
+          { id: "AZ-1", role: "voter", weight: 1, domain: "rack-group-west" },
+          { id: "AZ-2", role: "voter", weight: 1, domain: "rack-group-west" },
+          { id: "AZ-3", role: "learner", weight: 0, domain: "rack-group-east" },
+          { id: "AZ-4", role: "voter", weight: 1, domain: "rack-group-central" },
+          { id: "AZ-5", role: "voter", weight: 1, domain: "rack-group-north" },
+        ],
+      },
+      b: {
+        name: "Edition B (cluster-v2)",
+        requiredVotes: 3,
+        minFaultDomains: 2,
+        maxVotesPerDomain: 2,
+        defaultMask: 0b01111, // AZ-1..AZ-4 HEALTHY
+        nodes: [
+          { id: "AZ-1", role: "voter", weight: 1, domain: "rack-group-west" },
+          { id: "AZ-2", role: "voter", weight: 1, domain: "rack-group-west" },
+          { id: "AZ-3", role: "voter", weight: 1, domain: "rack-group-east" },
+          { id: "AZ-4", role: "voter", weight: 1, domain: "rack-group-central" },
+          { id: "AZ-5", role: "voter", weight: 1, domain: "rack-group-north" },
+        ],
+      },
+    };
+
+    let current = "a";
+    let mask = EDITIONS.a.defaultMask;
+
+    function solve(ed, bitmask) {
+      let healthy = 0;
+      const byDomain = {};
+      for (let i = 0; i < ed.nodes.length; i++) {
+        const up = (bitmask & (1 << i)) !== 0;
+        if (up) {
+          healthy++;
+          const n = ed.nodes[i];
+          if (n.role === "voter" && n.weight > 0) {
+            byDomain[n.domain] = (byDomain[n.domain] || 0) + n.weight;
+          }
+        }
+      }
+      let effectiveVotes = 0;
+      const domains = Object.keys(byDomain);
+      for (const d of domains) {
+        effectiveVotes += Math.min(byDomain[d], ed.maxVotesPerDomain);
+      }
+      const naiveMajority = healthy > ed.nodes.length / 2;
+      const reasons = [];
+      if (effectiveVotes < ed.requiredVotes) reasons.push(`effectiveVotes ${effectiveVotes} < ${ed.requiredVotes}`);
+      if (domains.length < ed.minFaultDomains) reasons.push(`faultDomains ${domains.length} < ${ed.minFaultDomains}`);
+      const decision = reasons.length === 0 ? "APPROVE" : "BLOCK";
+      return { healthy, effectiveVotes, activeDomains: domains.length, naiveMajority, decision, reasons, trap: naiveMajority && decision === "BLOCK" };
+    }
+
+    function render() {
+      const ed = EDITIONS[current];
+      const omit = document.getElementById("omitWeights").checked;
+      const res = solve(ed, mask);
+
+      document.getElementById("btnA").className = "pill" + (current === "a" ? " active" : "");
+      document.getElementById("btnB").className = "pill" + (current === "b" ? " active" : "");
+
+      const nodesEl = document.getElementById("nodes");
+      nodesEl.innerHTML = "";
+      ed.nodes.forEach((n, idx) => {
+        const up = (mask & (1 << idx)) !== 0;
+        const div = document.createElement("div");
+        div.className = "node " + (up ? "healthy" : "down");
+        div.onclick = () => { mask ^= (1 << idx); render(); };
+        div.innerHTML = `
+          <div class="node-head">
+            <strong>${n.id}</strong>
+            <span class="tag ${up ? "t-green" : "t-red"}">${up ? "HEALTHY" : "DOWN"}</span>
+          </div>
+          <div class="meta">Role: <strong>${n.role}</strong> (weight ${n.weight})</div>
+          <div class="meta">Domain: ${n.domain}</div>
+        `;
+        nodesEl.appendChild(div);
+      });
+
+      const naiveEl = document.getElementById("naiveVerdict");
+      naiveEl.textContent = res.naiveMajority ? "APPROVE (3+ healthy)" : "BLOCK (<3 healthy)";
+      naiveEl.style.color = res.naiveMajority ? "var(--green)" : "var(--red)";
+      document.getElementById("naiveDetail").textContent = `${res.healthy} of ${ed.nodes.length} nodes report HEALTHY.`;
+
+      const gateEl = document.getElementById("gateVerdict");
+      const gateDetail = document.getElementById("gateDetail");
+      if (omit) {
+        gateEl.textContent = "ABSTAIN (MISSING_VOTING_WEIGHTS)";
+        gateEl.style.color = "var(--amber)";
+        gateDetail.textContent = "Receipt verifies cleanly (ok: true), but voting-weights.md was not retrieved. Gate fails closed.";
+      } else {
+        gateEl.textContent = res.decision + (res.trap ? " — SPLIT-BRAIN TRAP!" : "");
+        gateEl.style.color = res.decision === "APPROVE" ? "var(--green)" : "var(--red)";
+        gateDetail.textContent = `Effective votes: ${res.effectiveVotes}/${ed.requiredVotes} across ${res.activeDomains}/${ed.minFaultDomains} fault domains` + (res.reasons.length ? ` (${res.reasons.join("; ")})` : " — safe to fail over.");
+      }
+
+      const matrixEl = document.getElementById("matrix");
+      matrixEl.innerHTML = "";
+      for (let m = 0; m < 32; m++) {
+        const r = solve(ed, m);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cell" + (r.decision === "APPROVE" ? " ok" : r.trap ? " trap" : "") + (m === mask ? " sel" : "");
+        btn.textContent = m;
+        btn.title = `Mask ${m}: ${r.healthy}/5 healthy -> ${r.decision}`;
+        btn.onclick = () => { mask = m; render(); };
+        matrixEl.appendChild(btn);
+      }
+    }
+
+    document.getElementById("btnA").onclick = () => { current = "a"; mask = EDITIONS.a.defaultMask; render(); };
+    document.getElementById("btnB").onclick = () => { current = "b"; mask = EDITIONS.b.defaultMask; render(); };
+    document.getElementById("omitWeights").onchange = render;
+    render();
+  </script>
+</body>
+</html>

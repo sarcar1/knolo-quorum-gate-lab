@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { checkKnowledgePublishV5 } from "@knolo/core";
+import {
+  enumerateAllAvailabilityStates,
+  evaluateGateFromRetrievedDocs,
+  evaluateQuorum,
+  extractJsonRecord,
+  validateFaultDomainPolicy,
+  validateStatusReport,
+  validateVotingWeights,
+} from "../src/solver.mjs";
+import { runReplay } from "../scripts/replay.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+async function loadEdition(edition) {
+  const dir = path.join(ROOT, "knowledge", edition);
+  const [statusMd, weightsMd, domainsMd] = await Promise.all([
+    readFile(path.join(dir, "status-report.md"), "utf8"),
+    readFile(path.join(dir, "voting-weights.md"), "utf8"),
+    readFile(path.join(dir, "fault-domain-policy.md"), "utf8"),
+  ]);
+  return {
+    statusMd,
+    weightsMd,
+    domainsMd,
+    records: {
+      statusReport: extractJsonRecord(statusMd),
+      votingWeights: extractJsonRecord(weightsMd),
+      faultDomainPolicy: extractJsonRecord(domainsMd),
+    },
+  };
+}
+
+test("strict validators reject malformed records, duplicate ids, and non-zero learner weight", () => {
+  assert.throws(
+    () =>
+      validateStatusReport({
+        recordType: "status-report",
+        edition: "edition-a",
+        nodes: [
+          { id: "AZ-1", status: "HEALTHY", drained: false },
+          { id: "AZ-1", status: "DOWN", drained: false },
+        ],
+      }),
+    /Duplicate node id/,
+  );
+  assert.throws(
+    () =>
+      validateStatusReport({
+        recordType: "status-report",
+        edition: "edition-a",
+        nodes: [{ id: "AZ-1", status: "DEGRADED", drained: false }],
+      }),
+    /Invalid status/,
+  );
+  assert.throws(
+    () =>
+      validateVotingWeights({
+        recordType: "voting-weights",
+        edition: "edition-a",
+        requiredVotes: 3,
+        weights: [{ id: "AZ-3", role: "learner", weight: 1 }],
+      }),
+    /must have weight 0/,
+  );
+  assert.throws(
+    () =>
+      validateFaultDomainPolicy({
+        recordType: "fault-domain-policy",
+        edition: "edition-a",
+        minFaultDomains: 0,
+        maxVotesPerDomain: 2,
+        domains: { "AZ-1": "west" },
+      }),
+    /positive safe integer/,
+  );
+});
+
+test("Edition A snapshot triggers naive-majority split-brain trap (3/5 healthy -> BLOCK)", async () => {
+  const edA = await loadEdition("edition-a");
+  const result = evaluateQuorum(edA.records);
+  assert.equal(result.naiveMajority, true);
+  assert.equal(result.decision, "BLOCK");
+  assert.equal(result.naiveMajorityTrap, true);
+  assert.equal(result.effectiveVotes, 2);
+  assert.equal(result.activeFaultDomains, 1);
+  assert.deepEqual(result.excludedHealthyLearners, ["AZ-3"]);
+});
+
+test("Edition B snapshot clears weighted quorum and fault-domain isolation (APPROVE)", async () => {
+  const edB = await loadEdition("edition-b");
+  const result = evaluateQuorum(edB.records);
+  assert.equal(result.decision, "APPROVE");
+  assert.equal(result.effectiveVotes, 4);
+  assert.equal(result.activeFaultDomains, 3);
+  assert.deepEqual(result.reasons, []);
+});
+
+test("maintenance drain overrides HEALTHY probe and blocks single-domain quorum", async () => {
+  const edB = await loadEdition("edition-b");
+  const drained = {
+    ...edB.records,
+    statusReport: {
+      ...edB.records.statusReport,
+      nodes: edB.records.statusReport.nodes.map((node) =>
+        node.id === "AZ-3" || node.id === "AZ-4"
+          ? { ...node, drained: true }
+          : node,
+      ),
+    },
+  };
+  const result = evaluateQuorum(drained);
+  assert.equal(result.naiveMajority, true);
+  assert.equal(result.decision, "BLOCK");
+  assert.equal(result.effectiveVotes, 2);
+  assert.equal(result.activeFaultDomains, 1);
+  assert.deepEqual(result.excludedDrainedVoters, ["AZ-3", "AZ-4"]);
+});
+
+test("exhaustive 32-state oracle proves 6 naive-majority traps in Edition A and 0 in Edition B", async () => {
+  const [edA, edB] = await Promise.all([
+    loadEdition("edition-a"),
+    loadEdition("edition-b"),
+  ]);
+  const statesA = enumerateAllAvailabilityStates(edA.records);
+  const statesB = enumerateAllAvailabilityStates(edB.records);
+  assert.equal(statesA.totalStates, 32);
+  assert.equal(statesA.naiveMajorityCount, 16);
+  assert.equal(statesA.naiveTrapCount, 6);
+  assert.equal(statesA.approveCount, 10);
+  assert.equal(statesB.totalStates, 32);
+  assert.equal(statesB.naiveTrapCount, 0);
+  assert.equal(statesB.approveCount, 16);
+});
+
+test("fail-closed evidence gate abstains whenever any required topology record is missing", async () => {
+  const edA = await loadEdition("edition-a");
+  const runbook = await readFile(
+    path.join(ROOT, "knowledge", "shared", "05-receipt-vs-proof-gate.md"),
+    "utf8",
+  );
+  assert.equal(
+    evaluateGateFromRetrievedDocs([runbook]).reason,
+    "MISSING_CLUSTER_RECORDS",
+  );
+  assert.equal(
+    evaluateGateFromRetrievedDocs([edA.statusMd]).reason,
+    "MISSING_VOTING_WEIGHTS",
+  );
+  assert.equal(
+    evaluateGateFromRetrievedDocs([edA.statusMd, edA.weightsMd]).reason,
+    "MISSING_FAULT_DOMAIN_POLICY",
+  );
+  assert.equal(
+    evaluateGateFromRetrievedDocs([edA.statusMd, edA.weightsMd, edA.domainsMd])
+      .decision,
+    "BLOCK",
+  );
+});
+
+test("committed V5 images match pins.json, pass Apache-2.0 publish check with 0 findings, and leak no local paths", async () => {
+  const pinsRaw = await readFile(path.join(ROOT, "proof", "pins.json"), "utf8");
+  const outputRaw = await readFile(path.join(ROOT, "proof", "output.json"), "utf8");
+  assert.doesNotMatch(pinsRaw, /[A-Za-z]:\\|\/Users\/|\/home\//);
+  assert.doesNotMatch(outputRaw, /[A-Za-z]:\\|\/Users\/|\/home\//);
+
+  const pins = JSON.parse(pinsRaw);
+  for (const [, info] of Object.entries(pins.editions)) {
+    const bytes = new Uint8Array(await readFile(path.join(ROOT, info.packPath)));
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    assert.equal(sha, info.byteSha256);
+    const report = checkKnowledgePublishV5(bytes, {
+      license: "Apache-2.0",
+      allowPrivate: false,
+    });
+    assert.equal(report.ok, true);
+    assert.equal(report.findings.length, 0);
+    assert.equal(report.stateRoot, info.stateRoot);
+  }
+});
+
+test("live @knolo/mcp stdio replay, saved receipts, citations, and 3 tamper proofs all pass", async () => {
+  const replay = await runReplay();
+  assert.equal(replay.ok, true);
+  assert.equal(replay.verifiedSaved.length, 4);
+  assert.equal(replay.liveChecks.length, 4);
+  assert.equal(replay.tamperProofs.length, 3);
+  for (const proof of replay.tamperProofs) {
+    assert.equal(proof.rejected, true);
+    assert.notEqual(proof.exitCode, 0);
+  }
+});

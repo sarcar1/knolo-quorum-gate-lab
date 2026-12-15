@@ -1,0 +1,23 @@
+{
+  "name": "knolo-quorum-gate-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Lane 3 Knolo Knowledge Pack: weighted failover quorum, non-voting learners, dual-edition V5 pin divergence, fail-closed abstention, and verified MCP receipts.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "replay": "node scripts/replay.mjs",
+    "test": "node --test test/quorum-gate.test.mjs"
+  },
+  "dependencies": {
+    "@knolo/box": "0.1.3",
+    "@knolo/cli": "6.2.12",
+    "@knolo/core": "6.2.6",
+    "@knolo/mcp": "0.2.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "version": "knolo-receipt-bundle-v1",
+  "type": "openclaw-knolo-query-v1",
+  "pack": {
+    "byteSha256": "c594af66d075784ee14dc156aa77165e19a27f59e7e95d4f4c2155fedc95b12e",
+    "stateRoot": "sha256-82485137e803f6ae3e7683651bcd2e56480182fbd53ce6b8304665bd08df9958"
+  },
+  "principal": "box:reader",
+  "policy": {
+    "version": 1,
+    "default": "deny",
+    "rules": [
+      {
+        "effect": "allow",
+        "action": "query",
+        "principal": "box:reader",
+        "kind": "chunk"
+      },
+      {
+        "effect": "allow",
+        "action": "read",
+        "principal": "box:reader",
+        "kind": "chunk"
+      }
+    ]
+  },
+  "redacted": {
+    "caller": true
+  },
+  "receipt": {
+    "version": "openclaw-knolo-query-v1",
+    "receiptId": "qr_9b1740b2c454485abe2499bd",
+    "createdAt": "2026-12-15T06:20:21.952Z",
+    "imageId": "edition-b",
+    "byteSha256": "c594af66d075784ee14dc156aa77165e19a27f59e7e95d4f4c2155fedc95b12e",
+    "stateRoot": "sha256-82485137e803f6ae3e7683651bcd2e56480182fbd53ce6b8304665bd08df9958",
+    "query": "Runbook 05 Receipt Integrity vs Claim Proof knolo-verified-answer-v1",
+    "match": "all",
+    "hitCount": 1,
+    "durationMs": 12,
+    "queryResult": {
+      "version": 1,
+      "stateRoot": "sha256-82485137e803f6ae3e7683651bcd2e56480182fbd53ce6b8304665bd08df9958",
+      "plan": {
+        "version": 1,
+        "source": "knowledge-image-v5",
+        "kind": "chunk",
+        "filters": [],
+        "search": null,
+        "limit": 1,
+        "textQuery": {
+          "mode": "all",
+          "terms": [
+            {
+              "text": "runbook",
+              "phrase": false
+            },
+            {
+              "text": "receipt",
+              "phrase": false
+            },
+            {
+              "text": "integrity",
+              "phrase": false
+            },
+            {
+              "text": "claim",
+              "phrase": false
+            },
+            {
+              "text": "proof",
+              "phrase": false
+            },
+            {
+              "text": "knolo-verified-answer-v1",
+              "phrase": false
+            }
+          ],
+          "rank": "relevance"
+        }
+      },
+      "planRoot": "sha256-def5b56bf23c29724ec44466ede1de2ae39e98650f511540c0ab9843c7259ea4",
+      "hits": [
+        {
+          "objectId": "sha256-e79f1493fcc9cc48c0537fe885afd3b5f145ae20e2b401656426ccef2b16a978",
+          "kind": "chunk"
+        }
+      ],
+      "resultRoot": "sha256-e95af432534d1bab62fab192255d736bbeb5632420a0287d848137da7742341b"
+    },
+    "authorization": {
+      "version": 1,
+      "stateRoot": "sha256-82485137e803f6ae3e7683651bcd2e56480182fbd53ce6b8304665bd08df9958",
+      "policyRoot": "sha256-f8a22a5f1cc3700af15056343ba8372c80927fe5c618bd69a9ffeb46608df336",
+      "planRoot": "sha256-def5b56bf23c29724ec44466ede1de2ae39e98650f511540c0ab9843c7259ea4",
+      "principal": "box:reader",
+      "action": "query",
+      "decision": "allow",
+      "allowedHits": [
+        {
+          "objectId": "sha256-e79f1493fcc9cc48c0537fe885afd3b5f145ae20e2b401656426ccef2b16a978",
+          "kind": "chunk"
+        }
+      ],
+      "deniedHits": [],
+      "authorizationRoot": "sha256-2ba71dd382d9e631d9588b624c4d11842cc42ce1b7b92ead207cb4924181a142"
+    },
+    "returned": [
+      {
+        "objectId": "sha256-e79f1493fcc9cc48c0537fe885afd3b5f145ae20e2b401656426ccef2b16a978",
+        "start": 0,
+        "end": 265
+      }
+    ]
+  }
+}
