@@ -3,6 +3,9 @@
  * Pure, deterministic ES module with strict input validation.
  */
 
+import { isDeepStrictEqual } from "node:util";
+
+const RECORD_TYPES = ["status-report", "voting-weights", "fault-domain-policy"];
 const VALID_STATUSES = new Set(["HEALTHY", "DOWN"]);
 const VALID_ROLES = new Set(["voter", "learner"]);
 
@@ -22,13 +25,22 @@ export function extractJsonRecord(markdown) {
   if (typeof markdown !== "string") {
     throw new TypeError("markdown must be a string");
   }
-  const match = markdown.match(/```json\s*\r?\n([\s\S]*?)\r?\n```/);
-  if (!match) return null;
-  const parsed = JSON.parse(match[1]);
-  if (!isPlainObject(parsed)) {
-    throw new Error("Embedded JSON record must be a plain object");
+  return extractJsonRecords(markdown)[0] ?? null;
+}
+
+/** Extract every ```json ... ``` fenced record from a markdown document. */
+export function extractJsonRecords(markdown) {
+  if (typeof markdown !== "string") {
+    throw new TypeError("markdown must be a string");
   }
-  return parsed;
+  const blocks = markdown.matchAll(/```json\s*\r?\n([\s\S]*?)\r?\n```/g);
+  return Array.from(blocks, ([, body]) => {
+    const parsed = JSON.parse(body);
+    if (!isPlainObject(parsed)) {
+      throw new Error("Embedded JSON record must be a plain object");
+    }
+    return parsed;
+  });
 }
 
 export function validateStatusReport(record) {
@@ -96,6 +108,13 @@ export function validateVotingWeights(record) {
     if (entry.role === "voter" && entry.weight <= 0) {
       throw new Error(`Voter ${entry.id} must have weight > 0`);
     }
+  }
+  // With half of the votes or fewer, two separated groups could both win.
+  const total = record.weights.reduce((sum, { weight }) => sum + weight, 0);
+  if (record.requiredVotes * 2 <= total) {
+    throw new Error(
+      `requiredVotes ${record.requiredVotes} is not a majority of ${total} votes`,
+    );
   }
   return record;
 }
@@ -289,17 +308,24 @@ export function evaluateGateFromRetrievedDocs(markdownDocs) {
     throw new TypeError("markdownDocs must be an array of strings");
   }
 
-  let statusReport = null;
-  let votingWeights = null;
-  let faultDomainPolicy = null;
-
-  for (const doc of markdownDocs) {
-    const record = extractJsonRecord(doc);
-    if (!record) continue;
-    if (record.recordType === "status-report") statusReport = record;
-    else if (record.recordType === "voting-weights") votingWeights = record;
-    else if (record.recordType === "fault-domain-policy") faultDomainPolicy = record;
+  // The same record may be retrieved twice. Two different ones of a kind are a
+  // conflict, and no order of the search results may settle it.
+  const found = new Map();
+  for (const record of markdownDocs.flatMap(extractJsonRecords)) {
+    const type = record.recordType;
+    if (!RECORD_TYPES.includes(type)) continue;
+    if (found.has(type) && !isDeepStrictEqual(found.get(type), record)) {
+      return {
+        decision: "ABSTAIN",
+        reason: `CONFLICTING_${type.toUpperCase().replaceAll("-", "_")}_RECORDS`,
+        retrievedRecords: [type],
+      };
+    }
+    found.set(type, record);
   }
+  const [statusReport, votingWeights, faultDomainPolicy] = RECORD_TYPES.map(
+    (type) => found.get(type) ?? null,
+  );
 
   if (!statusReport && !votingWeights && !faultDomainPolicy) {
     return {

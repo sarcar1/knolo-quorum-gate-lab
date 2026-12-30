@@ -13,7 +13,9 @@ In **Edition B (`cluster-v2`)**, `AZ-3` is promoted to a full voter (`weight: 1`
 
 If an agent retrieves only `status-report.md` (`limit: 1`) or only a shared runbook, the caller-redacted Knolo receipt still verifies (`ok: true`, `redactedCaller: true`), and the independent gate fails closed with **`ABSTAIN` (`MISSING_VOTING_WEIGHTS` or `MISSING_CLUSTER_RECORDS`)** without peeking at unretrieved files.
 
-Open [`lab.html`](./lab.html) in any browser to test all 32 states interactively.
+It also returns `ABSTAIN` when two retrieved records of the same kind disagree, such as an old and a new status report, whatever order they arrive in. It refuses a quorum of half the votes or fewer, because two separated groups could then both win.
+
+[Try all 32 states in your browser](https://sarcar1.github.io/knolo-quorum-gate-lab/lab.html), or open [`lab.html`](./lab.html) from a copy of this repository.
 
 ---
 

@@ -165,6 +165,48 @@ test("fail-closed evidence gate abstains whenever any required topology record i
   );
 });
 
+test("conflicting records abstain in every order; identical copies do not", async () => {
+  const read = (name) =>
+    readFile(path.join(ROOT, "knowledge", "edition-b", `${name}.md`), "utf8");
+  const [status, weights, domains] = await Promise.all(
+    ["status-report", "voting-weights", "fault-domain-policy"].map(read),
+  );
+  const stale = status.replaceAll('"HEALTHY"', '"DOWN"');
+  assert.notEqual(stale, status);
+  const reason = "CONFLICTING_STATUS_REPORT_RECORDS";
+  for (const docs of [
+    [status, stale, weights, domains],
+    [stale, status, weights, domains],
+    [weights, `${stale}\n${status}`, domains],
+    [status, stale],
+  ]) {
+    const gate = evaluateGateFromRetrievedDocs(docs);
+    assert.equal(gate.decision, "ABSTAIN");
+    assert.equal(gate.reason, reason);
+  }
+  const twice = evaluateGateFromRetrievedDocs([status, status, weights, domains]);
+  assert.equal(twice.decision, "APPROVE");
+});
+
+test("refuses a quorum that two separated groups could both reach", () => {
+  const weights = (requiredVotes, voters) => ({
+    recordType: "voting-weights",
+    edition: "x",
+    requiredVotes,
+    weights: Array.from({ length: voters }, (_, i) => ({
+      id: `AZ-${i + 1}`,
+      role: "voter",
+      weight: 1,
+    })),
+  });
+  for (const [required, voters] of [[1, 5], [2, 5], [2, 4], [1, 2]]) {
+    assert.throws(() => validateVotingWeights(weights(required, voters)), /not a majority/);
+  }
+  for (const [required, voters] of [[3, 5], [3, 4], [1, 1]]) {
+    assert.ok(validateVotingWeights(weights(required, voters)));
+  }
+});
+
 test("committed V5 images match pins.json, pass Apache-2.0 publish check with 0 findings, and leak no local paths", async () => {
   const pinsRaw = await readFile(path.join(ROOT, "proof", "pins.json"), "utf8");
   const outputRaw = await readFile(path.join(ROOT, "proof", "output.json"), "utf8");
