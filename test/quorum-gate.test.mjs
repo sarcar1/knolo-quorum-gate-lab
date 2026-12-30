@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkKnowledgePublishV5 } from "@knolo/core";
+import { checkKnowledgePublishV5, mountKnowledgeImageV5 } from "@knolo/core";
 import {
   enumerateAllAvailabilityStates,
   evaluateGateFromRetrievedDocs,
@@ -238,4 +238,32 @@ test("live @knolo/mcp stdio replay, saved receipts, citations, and 3 tamper proo
     assert.equal(proof.rejected, true);
     assert.notEqual(proof.exitCode, 0);
   }
+});
+
+test("the records on the page are the ones in the pinned images", async () => {
+  for (const edition of ["edition-a", "edition-b"]) {
+    const bytes = await readFile(path.join(ROOT, "packs", edition, "files.v5"));
+    const texts = mountKnowledgeImageV5(new Uint8Array(bytes)).objects.map((object) =>
+      new TextDecoder().decode(object.bytes),
+    );
+    const packed = texts.map(extractJsonRecord).filter(Boolean);
+    const { records } = await loadEdition(edition);
+    for (const record of Object.values(records)) {
+      const same = packed.filter(({ recordType }) => recordType === record.recordType);
+      assert.deepEqual(same, [record]);
+    }
+  }
+});
+
+test("equal records may list their fields in another order, but not other values", async () => {
+  const { statusMd, weightsMd, domainsMd, records } = await loadEdition("edition-b");
+  const fenced = (record) => `\`\`\`json\n${JSON.stringify(record)}\n\`\`\``;
+  const reversed = Object.fromEntries(Object.entries(records.statusReport).reverse());
+  const gate = (extra) => evaluateGateFromRetrievedDocs([statusMd, weightsMd, domainsMd, fenced(extra)]);
+  assert.equal(gate(reversed).decision, "APPROVE");
+  const nodes = records.statusReport.nodes;
+  for (const other of [nodes.slice(1), [...nodes].reverse(), Object.assign({}, nodes)]) {
+    assert.equal(gate({ ...reversed, nodes: other }).reason, "CONFLICTING_STATUS_REPORT_RECORDS");
+  }
+  assert.equal(gate({ ...reversed, note: null }).decision, "ABSTAIN");
 });

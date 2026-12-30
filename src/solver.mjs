@@ -1,9 +1,7 @@
 /**
  * Exact weighted failover quorum oracle and fail-closed evidence gate.
- * Pure, deterministic ES module with strict input validation.
+ * Pure, deterministic ES module with strict input validation. lab.html runs it too.
  */
-
-import { isDeepStrictEqual } from "node:util";
 
 const RECORD_TYPES = ["status-report", "voting-weights", "fault-domain-policy"];
 const VALID_STATUSES = new Set(["HEALTHY", "DOWN"]);
@@ -15,6 +13,19 @@ function isPlainObject(value) {
 
 function hasOwn(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+/** Compares two parsed JSON values. The order of the fields does not matter. */
+function sameJson(a, b) {
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+    return a === b;
+  }
+  const keys = Object.keys(a);
+  return (
+    Array.isArray(a) === Array.isArray(b) &&
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => hasOwn(b, key) && sameJson(a[key], b[key]))
+  );
 }
 
 /**
@@ -314,7 +325,7 @@ export function evaluateGateFromRetrievedDocs(markdownDocs) {
   for (const record of markdownDocs.flatMap(extractJsonRecords)) {
     const type = record.recordType;
     if (!RECORD_TYPES.includes(type)) continue;
-    if (found.has(type) && !isDeepStrictEqual(found.get(type), record)) {
+    if (found.has(type) && !sameJson(found.get(type), record)) {
       return {
         decision: "ABSTAIN",
         reason: `CONFLICTING_${type.toUpperCase().replaceAll("-", "_")}_RECORDS`,
