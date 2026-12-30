@@ -159,7 +159,7 @@ function drawStates() {
         return item;
       }));
       const label = document.createElement("p");
-      label.textContent = `${size} healthy`;
+      label.textContent = size;
       column.append(list, label);
       return column;
     }),

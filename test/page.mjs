@@ -76,9 +76,26 @@ test("a missing or conflicting record stops the decision", async () => {
     await page.click(`#records [value=${value}]`);
     assert.equal(await text("#gate"), "Don’t fail over");
   }
-  const spill = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  assert.ok(spill <= 0, `the page is ${spill}px too wide for a phone`);
   assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test("fits a phone, also with a wide font", async () => {
+  const { page } = await open(390);
+  for (const font of ["", "Verdana, 'DejaVu Sans'"]) {
+    await page.evaluate((value) => { document.body.style.fontFamily = value; }, font);
+    for (const width of [1280, 700, 390, 320]) {
+      await page.setViewport({ width, height: 900 });
+      const spill = await page.evaluate(() => {
+        const cut = Array.from(document.querySelectorAll(".zone, .rack, .states p"));
+        return Math.max(
+          document.documentElement.scrollWidth - innerWidth,
+          ...cut.map((element) => element.scrollWidth - element.clientWidth),
+        );
+      });
+      assert.ok(spill <= 0, `${spill}px too wide at ${width}px, font "${font}"`);
+    }
+  }
   await page.close();
 });
 
