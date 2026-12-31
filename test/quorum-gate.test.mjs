@@ -234,6 +234,47 @@ test("abstains when a note holds part of a record that it cannot read", async ()
   assert.equal(gate.decision, "APPROVE");
 });
 
+test("does not decide past a note that names a node in a form it can't read", async () => {
+  const [statusMd, weightsMd, domainsMd] = await Promise.all(
+    ["status-report", "voting-weights", "fault-domain-policy"].map((name) =>
+      readFile(new URL(`../knowledge/edition-b/${name}.md`, import.meta.url), "utf8"),
+    ),
+  );
+  const ids = ["AZ-1", "AZ-2", "AZ-3", "AZ-4", "AZ-5"];
+  const yaml = `nodes:\n${ids.map((id) => `  - id: ${id}\n    status: DOWN`).join("\n")}`;
+  const fenced = {
+    yaml: `\`\`\`yaml\n${yaml}\n\`\`\``,
+    json5: "```json5\n{ nodes: [{ id: 'AZ-1', status: 'DOWN' }] }\n```",
+    toml: '```toml\n[[nodes]]\nid = "AZ-1"\nstatus = "DOWN"\n```',
+    csv: "~~~csv\nid,status\nAZ-1,DOWN\n~~~",
+  };
+  const loose = {
+    "bare yaml": yaml,
+    table: `| Zone | Status |\n| --- | --- |\n${ids.map((id) => `| ${id} | DOWN |`).join("\n")}`,
+    prose: "Every zone from AZ-1 to AZ-5 went down at 09:40.",
+    "other spelling": "az 1 and az2 are down.",
+    html: "<li>AZ&#8209;1 is down</li><li><b>AZ-2</b> is down</li>",
+  };
+  const notes = Object.entries({ ...fenced, ...loose }).map(([name, note]) => [
+    name,
+    [statusMd, weightsMd, domainsMd, note],
+  ]);
+  for (const [name, block] of Object.entries(fenced)) {
+    notes.push([`${name} below a record`, [`${statusMd}\n${block}\n`, weightsMd, domainsMd]]);
+  }
+  for (const [name, docs] of notes) {
+    for (const order of [docs, [...docs].reverse()]) {
+      const { decision, reason } = evaluateGateFromRetrievedDocs(order);
+      assert.deepEqual([decision, reason], ["ABSTAIN", "UNREAD_NOTE_NAMES_A_NODE"], name);
+    }
+  }
+  // Notes about something else do not get in the way.
+  for (const note of ["AZ-11 and XAZ-1 are down.", "The maze 1 test passed.", "```yaml\nregion: eu\n```"]) {
+    const { decision } = evaluateGateFromRetrievedDocs([statusMd, weightsMd, domainsMd, note]);
+    assert.equal(decision, "APPROVE", note);
+  }
+});
+
 test("refuses a quorum that two separated groups could both reach", () => {
   const weights = (requiredVotes, voters) => ({
     recordType: "voting-weights",

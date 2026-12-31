@@ -9,6 +9,7 @@ const JSON_BLOCK = /```json\s*\r?\n([\s\S]*?)\r?\n```/g;
 // mean that part of a record is there, for example because it was cut off.
 const RECORD_FIELD =
   /"(?:recordType|nodes|drained|weights|weight|requiredVotes|domains|minFaultDomains|maxVotesPerDomain)"\s*:/i;
+const OTHER_BLOCK = /^[ \t>]*(```|~~~)[\s\S]*?^[ \t>]*\1/gm;
 const VALID_STATUSES = new Set(["HEALTHY", "DOWN"]);
 const VALID_ROLES = new Set(["voter", "learner"]);
 
@@ -94,6 +95,22 @@ function readRecords(markdown) {
     }
   }
   return records;
+}
+
+/**
+ * The parts of a retrieved note that hold no readable record, although the
+ * reader may expect one there: the whole note, or its other code blocks.
+ */
+function unreadParts(markdown, records) {
+  if (!records.length) return [markdown];
+  return markdown.replace(JSON_BLOCK, "").match(OTHER_BLOCK) ?? [];
+}
+
+/** Matches a node id in text, also when it is written as "az 1" or "AZ1". */
+function mentions(id) {
+  const parts = id.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const joined = parts.join("[^\\p{L}\\p{N}]{0,3}");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${joined}(?![\\p{L}\\p{N}])`, "iu");
 }
 
 export function validateStatusReport(record) {
@@ -425,8 +442,20 @@ export function evaluateGateFromRetrievedDocs(markdownDocs) {
     faultDomainPolicy,
   });
 
+  // A note may name one of these nodes and hold no record the gate can read: a
+  // table, YAML, or plain text. It could be newer than the records, so stop.
+  const unread = markdownDocs.flatMap((doc, index) => unreadParts(doc, notes[index]));
+  const names = votingWeights.weights.map(({ id }) => mentions(id));
+  if (unread.some((text) => names.some((name) => name.test(text)))) {
+    return {
+      decision: "ABSTAIN",
+      reason: "UNREAD_NOTE_NAMES_A_NODE",
+      retrievedRecords: [...RECORD_TYPES],
+    };
+  }
+
   return {
     ...evaluation,
-    retrievedRecords: ["status-report", "voting-weights", "fault-domain-policy"],
+    retrievedRecords: [...RECORD_TYPES],
   };
 }
