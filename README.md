@@ -51,6 +51,8 @@ looks for the rest on disk.
 - If one of the three records is missing, it abstains and says which.
 - If two records of the same kind disagree, such as an old and a new status report,
   it abstains, whatever order they arrive in.
+- If part of a record is cut off, or written in a way it can't read, it abstains.
+  Skipping that part could leave an outdated report as the only one.
 - If the rules would let half the votes or fewer decide, it stops with an error,
   because two separated groups could then both win.
 

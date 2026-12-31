@@ -10,6 +10,7 @@ const ABSTAIN = {
   MISSING_VOTING_WEIGHTS: "It doesn’t know which zones have a vote.",
   MISSING_FAULT_DOMAIN_POLICY: "It doesn’t know which zones could fail together.",
   CONFLICTING_STATUS_REPORT_RECORDS: "Two status reports disagree, and it can’t tell which one is right.",
+  UNREADABLE_RECORD: "Part of a record came back that it can’t read, and that part could change the answer.",
 };
 const count = (number, one, many = `${one}s`) => `${number} ${number === 1 ? one : many}`;
 
@@ -50,6 +51,8 @@ function askGate() {
   const notes = [];
   if (returned.has("status-report")) notes.push(asNote(report(healthy)));
   if (returned.has("older")) notes.push(asNote(report(new Set(cluster.zones))));
+  // A newer report, cut off before it ends.
+  if (returned.has("cut-off")) notes.push(asNote(report(new Set())).slice(0, 120));
   for (const name of ["voting-weights", "fault-domain-policy"]) {
     if (returned.has(name)) notes.push(cluster.texts[name]);
   }

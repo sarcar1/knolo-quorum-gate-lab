@@ -68,6 +68,7 @@ test("a missing or conflicting record stops the decision", async () => {
     ["fault-domain-policy", /could fail together/],
     ["status-report", /which zones are healthy/],
     ["older", /Two status reports disagree/],
+    ["cut-off", /a record came back that it can’t read/],
   ]) {
     await page.click(`#records [value=${value}]`);
     assert.equal(await text("#gate"), "Can’t decide");

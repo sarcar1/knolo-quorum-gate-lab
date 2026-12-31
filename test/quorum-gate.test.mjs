@@ -188,6 +188,52 @@ test("conflicting records abstain in every order; identical copies do not", asyn
   assert.equal(twice.decision, "APPROVE");
 });
 
+test("abstains when a note holds part of a record that it cannot read", async () => {
+  const { statusMd, weightsMd, domainsMd } = await loadEdition("edition-b");
+  const newer = statusMd.replaceAll('"HEALTHY"', '"DOWN"');
+  const from = newer.indexOf("```json");
+  const nodes = newer.indexOf('"nodes"') + 60;
+  const unreadable = {
+    "no end": newer.slice(0, newer.lastIndexOf("```")),
+    "first half": newer.slice(0, nodes),
+    "second half": newer.slice(nodes),
+    "last line": newer.slice(newer.lastIndexOf("```")),
+    "opening only": newer.slice(0, from + 8),
+    "other fence": newer.replaceAll("```", "~~~"),
+    "capital letters": newer.replace("```json", "```JSON"),
+    "no language": newer.replace("```json", "```"),
+    indented: newer.replaceAll(/^/gm, "  "),
+    quoted: newer.replaceAll(/^/gm, "> "),
+    "in a list": newer.replace("```json", "- ```json").replace(/^```$/m, "  ```"),
+    "broken JSON": newer.replace('"DOWN"', "DOWN"),
+    "misspelled type": newer.replace("status-report\"", "status_report\""),
+    "no type": newer.replace(/ *"recordType".*\n/, ""),
+    "field twice": newer.replace('"status": "DOWN"', '"status": "DOWN", "status": "HEALTHY"'),
+    "a list of records": newer.replace("{", "[{").replace(/\n}\n/, "\n}]\n"),
+  };
+  for (const [name, note] of Object.entries(unreadable)) {
+    assert.notEqual(note, newer, name);
+    for (const docs of [
+      [statusMd, weightsMd, domainsMd, note],
+      [note, statusMd, weightsMd, domainsMd],
+      [`${statusMd}\n${note}`, weightsMd, domainsMd],
+    ]) {
+      const { decision, reason } = evaluateGateFromRetrievedDocs(docs);
+      assert.deepEqual([decision, reason], ["ABSTAIN", "UNREADABLE_RECORD"], name);
+    }
+  }
+  // Wherever the report is cut, neither part may let the older one decide.
+  for (let cut = from + 8; cut < newer.lastIndexOf("```"); cut += 1) {
+    for (const part of [newer.slice(0, cut), newer.slice(cut)]) {
+      const { decision } = evaluateGateFromRetrievedDocs([statusMd, weightsMd, domainsMd, part]);
+      assert.equal(decision, "ABSTAIN", `cut at ${cut}`);
+    }
+  }
+  const other = 'Example:\n\n```json\n{ "region": "eu" }\n```\n\n```bash\nls\n```\n';
+  const gate = evaluateGateFromRetrievedDocs([statusMd, weightsMd, domainsMd, other]);
+  assert.equal(gate.decision, "APPROVE");
+});
+
 test("refuses a quorum that two separated groups could both reach", () => {
   const weights = (requiredVotes, voters) => ({
     recordType: "voting-weights",

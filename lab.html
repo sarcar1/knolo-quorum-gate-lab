@@ -99,8 +99,8 @@
 
     <h2>What if the search missed something?</h2>
     <p>
-      The gate only uses what the search returned. If a record is missing, or two of them
-      disagree, it won&rsquo;t decide.
+      The gate only uses what the search returned. If a record is missing or cut off, or
+      two of them disagree, it won&rsquo;t decide.
     </p>
     <fieldset id="records">
       <legend>The search returned</legend>
@@ -108,6 +108,7 @@
       <label><input type="checkbox" value="voting-weights" checked /> Who has a vote</label>
       <label><input type="checkbox" value="fault-domain-policy" checked /> Which zones share a rack group</label>
       <label><input type="checkbox" value="older" /> An older status report, with every zone healthy</label>
+      <label><input type="checkbox" value="cut-off" /> A newer status report with every zone down, but cut off halfway</label>
     </fieldset>
     <p id="echo" class="echo" role="status"></p>
 

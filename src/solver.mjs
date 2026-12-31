@@ -4,6 +4,11 @@
  */
 
 const RECORD_TYPES = ["status-report", "voting-weights", "fault-domain-policy"];
+const JSON_BLOCK = /```json\s*\r?\n([\s\S]*?)\r?\n```/g;
+// Field names that only the records use. Seen outside a readable record, they
+// mean that part of a record is there, for example because it was cut off.
+const RECORD_FIELD =
+  /"(?:recordType|nodes|drained|weights|weight|requiredVotes|domains|minFaultDomains|maxVotesPerDomain)"\s*:/i;
 const VALID_STATUSES = new Set(["HEALTHY", "DOWN"]);
 const VALID_ROLES = new Set(["voter", "learner"]);
 
@@ -44,7 +49,7 @@ export function extractJsonRecords(markdown) {
   if (typeof markdown !== "string") {
     throw new TypeError("markdown must be a string");
   }
-  const blocks = markdown.matchAll(/```json\s*\r?\n([\s\S]*?)\r?\n```/g);
+  const blocks = markdown.matchAll(JSON_BLOCK);
   return Array.from(blocks, ([, body]) => {
     const parsed = JSON.parse(body);
     if (!isPlainObject(parsed)) {
@@ -52,6 +57,43 @@ export function extractJsonRecords(markdown) {
     }
     return parsed;
   });
+}
+
+const countFields = (value) =>
+  value === null || typeof value !== "object"
+    ? 0
+    : Object.values(value).reduce(
+        (total, inner) => total + countFields(inner),
+        Array.isArray(value) ? 0 : Object.keys(value).length,
+      );
+
+/**
+ * The cluster records in one retrieved note, or null if any part of the note
+ * looks like a record but can't be read as one. Skipping that part could leave
+ * an outdated record as the only one.
+ */
+function readRecords(markdown) {
+  const rest = markdown.replace(JSON_BLOCK, "");
+  const fences = rest.match(/^[ \t>]*(?:```|~~~)/gm) ?? [];
+  if (RECORD_FIELD.test(rest) || fences.length % 2) return null;
+  const records = [];
+  for (const [, body] of markdown.matchAll(JSON_BLOCK)) {
+    let record;
+    try {
+      record = JSON.parse(body);
+    } catch {
+      return null;
+    }
+    if (RECORD_TYPES.includes(record?.recordType)) {
+      // JSON.parse keeps the last of two equal fields. A reader may see the first.
+      const written = body.match(/"(?:[^"\\]|\\.)*"\s*:/g) ?? [];
+      if (written.length !== countFields(record)) return null;
+      records.push(record);
+    } else if (RECORD_FIELD.test(body)) {
+      return null;
+    }
+  }
+  return records;
 }
 
 export function validateStatusReport(record) {
@@ -315,16 +357,20 @@ export function enumerateAllAvailabilityStates({
  * Never peeks at unretrieved files on disk.
  */
 export function evaluateGateFromRetrievedDocs(markdownDocs) {
-  if (!Array.isArray(markdownDocs)) {
+  if (!Array.isArray(markdownDocs) || !markdownDocs.every((doc) => typeof doc === "string")) {
     throw new TypeError("markdownDocs must be an array of strings");
+  }
+
+  const notes = markdownDocs.map(readRecords);
+  if (notes.includes(null)) {
+    return { decision: "ABSTAIN", reason: "UNREADABLE_RECORD", retrievedRecords: [] };
   }
 
   // The same record may be retrieved twice. Two different ones of a kind are a
   // conflict, and no order of the search results may settle it.
   const found = new Map();
-  for (const record of markdownDocs.flatMap(extractJsonRecords)) {
+  for (const record of notes.flat()) {
     const type = record.recordType;
-    if (!RECORD_TYPES.includes(type)) continue;
     if (found.has(type) && !sameJson(found.get(type), record)) {
       return {
         decision: "ABSTAIN",
